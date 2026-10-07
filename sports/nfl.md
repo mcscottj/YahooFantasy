@@ -12,7 +12,7 @@
 | Rotowire hub | https://www.rotowire.com/football/ |
 | Positions | QB, RB, WR, TE, K, DEF (plus BN, IR on roster) |
 | Typical waiver day | Tuesday (before claims process) |
-| Automation schedule | Tuesdays 9:00 AM ET |
+| Automation schedule | Tuesdays and Thursdays 9:00 AM ET (`0 13 * * 2,4` UTC while on EDT) |
 | Advice focus | Waivers and IR first; not trade packages |
 
 ## Free agent browsing
@@ -37,3 +37,4 @@ From https://www.rotowire.com/football/, open the current week’s public **waiv
 - Account for bye weeks and IR slots (injured WRs on IR, etc.).
 - Kickers and DST are streamable; only recommend a swap when the upgrade is clear.
 - Tuesday runs: prioritize waiver claims over Sunday start/sit tinkering.
+- Thursday runs: focus on mid-week free-agent / injury updates and anything still actionable before the weekend.

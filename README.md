@@ -20,14 +20,14 @@ sports/
 | Team page | https://football.fantasysports.yahoo.com/f1/55119/4 |
 | Free agents | https://football.fantasysports.yahoo.com/f1/55119/players |
 | Rotowire | https://www.rotowire.com/football/ |
-| Schedule | Tuesdays 9:00 AM ET (Cursor Automation) |
+| Schedule | Tuesdays and Thursdays 9:00 AM ET (Cursor Automation) |
 
 ## How to run
 
 1. Open **Cursor → Automations**.
 2. Open **Weekly Fantasy Advisor (NFL)** (or create it from the draft if you have not saved it yet).
 3. Confirm Cloud Agents are enabled: https://cursor.com/dashboard?tab=cloud-agents
-4. Use **Run** for a manual check, or wait for the Tuesday morning schedule.
+4. Use **Test** for a manual check, or wait for the Tuesday / Thursday morning schedule.
 5. When the run finishes, open the Cursor notification / run to read the report.
 
 The automation should follow `playbook.md` using `sports/nfl.md`. Point the automation’s git checkout at this repo and branch once a remote is available.
