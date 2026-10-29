@@ -1,0 +1,241 @@
+"""Orchestrate stats / injury / weather → tags + haircuts per player."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any, Callable, Optional
+
+from .injury import fetch_first_game_back
+from .scoring import FormInputs, apply_haircuts, suggest_tags
+from .stats import PlayerStats, fetch_player_stats
+from .weather import WeatherSnapshot, weather_for_game
+
+StatsFetcher = Callable[[str], Optional[PlayerStats]]
+InjuryFetcher = Callable[[str], Optional[bool]]
+WeatherFetcher = Callable[[str, str], Optional[WeatherSnapshot]]
+
+
+@dataclass
+class PlayerInput:
+    name: str
+    position: str
+    nfl_team: str
+    opponent: str = ""
+    role: str = "roster"
+    espn_player_id: str | None = None
+    venue_team: str | None = None
+    kickoff_iso: str | None = None
+
+
+@dataclass
+class PlayerReport:
+    name: str
+    position: str
+    nfl_team: str
+    opponent: str
+    role: str
+    season_ppg: float | None = None
+    last3_ppg: float | None = None
+    first_game_back: bool | None = None
+    weather: dict[str, Any] | None = None
+    tags: list[str] = field(default_factory=list)
+    suggested_haircut_pct: int = 0
+    data_gaps: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class ContextReport:
+    week: int | None
+    players: list[PlayerReport]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "week": self.week,
+            "players": [p.to_dict() for p in self.players],
+        }
+
+
+def parse_players_payload(payload: dict[str, Any]) -> tuple[int | None, str | None, list[PlayerInput]]:
+    """Parse players.json. Raises ValueError on bad shape."""
+    if not isinstance(payload, dict):
+        raise ValueError("players.json root must be an object")
+    players_raw = payload.get("players")
+    if not isinstance(players_raw, list) or not players_raw:
+        raise ValueError("players.json must include a non-empty players array")
+
+    week = payload.get("week")
+    if week is not None and not isinstance(week, int):
+        raise ValueError("week must be an integer when present")
+
+    default_kickoff = payload.get("kickoff_iso")
+    if default_kickoff is not None and not isinstance(default_kickoff, str):
+        raise ValueError("kickoff_iso must be a string when present")
+
+    players: list[PlayerInput] = []
+    for i, row in enumerate(players_raw):
+        if not isinstance(row, dict):
+            raise ValueError(f"players[{i}] must be an object")
+        name = row.get("name")
+        position = row.get("position")
+        nfl_team = row.get("nfl_team")
+        if not name or not position or not nfl_team:
+            raise ValueError(
+                f"players[{i}] requires name, position, and nfl_team"
+            )
+        kickoff = row.get("kickoff_iso") or default_kickoff
+        players.append(
+            PlayerInput(
+                name=str(name),
+                position=str(position),
+                nfl_team=str(nfl_team),
+                opponent=str(row.get("opponent") or ""),
+                role=str(row.get("role") or "roster"),
+                espn_player_id=(
+                    str(row["espn_player_id"])
+                    if row.get("espn_player_id")
+                    else None
+                ),
+                venue_team=(
+                    str(row["venue_team"])
+                    if row.get("venue_team")
+                    else None
+                ),
+                kickoff_iso=str(kickoff) if kickoff else None,
+            )
+        )
+    return week if isinstance(week, int) else None, default_kickoff, players
+
+
+def evaluate_player(
+    player: PlayerInput,
+    *,
+    fetch_stats: StatsFetcher | None = None,
+    fetch_injury: InjuryFetcher | None = None,
+    fetch_weather: WeatherFetcher | None = None,
+) -> PlayerReport:
+    """Gather facts for one player and compute tags + suggested haircut."""
+    data_gaps: list[str] = []
+
+    stats: Optional[PlayerStats] = None
+    if player.espn_player_id:
+        fetcher = fetch_stats or (lambda pid: fetch_player_stats(pid))
+        try:
+            stats = fetcher(player.espn_player_id)
+        except Exception:
+            stats = None
+        if stats is None:
+            data_gaps.append("stats")
+    else:
+        data_gaps.append("stats")
+
+    injury_fetcher = fetch_injury or (
+        lambda name: fetch_first_game_back(name)
+    )
+    try:
+        first_game_back = injury_fetcher(player.name)
+    except Exception:
+        first_game_back = None
+    if first_game_back is None:
+        data_gaps.append("injury")
+
+    venue = (player.venue_team or player.nfl_team).upper()
+    weather: Optional[WeatherSnapshot] = None
+    weather_ok = False
+    if player.kickoff_iso:
+        wfetcher = fetch_weather or (
+            lambda team, kickoff: weather_for_game(
+                nfl_team=team, kickoff_iso=kickoff
+            )
+        )
+        try:
+            weather = wfetcher(venue, player.kickoff_iso)
+        except Exception:
+            weather = None
+        if weather is None:
+            data_gaps.append("weather")
+        else:
+            weather_ok = True
+    else:
+        # Dome venues still resolve without kickoff via a direct stadium check.
+        from .stadiums import get_stadium
+
+        stadium = get_stadium(venue)
+        if stadium is not None and stadium["dome"]:
+            weather = WeatherSnapshot(
+                wind_mph=0.0,
+                precip_pct=0.0,
+                dome=True,
+                city=stadium["city"],
+            )
+            weather_ok = True
+        else:
+            data_gaps.append("weather")
+
+    form = None
+    if stats is not None:
+        form = FormInputs(
+            position=player.position,
+            season_ppg=stats.season_ppg,
+            last3_ppg=stats.last3_ppg,
+            games_in_last3=stats.games_in_last3,
+        )
+
+    tags = suggest_tags(
+        form=form,
+        first_game_back=first_game_back if first_game_back is not None else None,
+        dome=weather.dome if weather_ok and weather is not None else True,
+        wind_mph=weather.wind_mph if weather_ok and weather is not None else 0.0,
+        precip_pct=(
+            weather.precip_pct if weather_ok and weather is not None else 0.0
+        ),
+        data_gap=False,
+        position=player.position,
+    )
+    haircut = apply_haircuts(tags)
+
+    weather_summary = None
+    if weather_ok and weather is not None:
+        weather_summary = {
+            "city": weather.city,
+            "dome": weather.dome,
+            "wind_mph": weather.wind_mph,
+            "precip_pct": weather.precip_pct,
+        }
+
+    return PlayerReport(
+        name=player.name,
+        position=player.position,
+        nfl_team=player.nfl_team,
+        opponent=player.opponent,
+        role=player.role,
+        season_ppg=stats.season_ppg if stats else None,
+        last3_ppg=stats.last3_ppg if stats else None,
+        first_game_back=first_game_back,
+        weather=weather_summary,
+        tags=haircut.tags,
+        suggested_haircut_pct=haircut.suggested_haircut_pct,
+        data_gaps=data_gaps,
+    )
+
+
+def run_context_check(
+    payload: dict[str, Any],
+    *,
+    fetch_stats: StatsFetcher | None = None,
+    fetch_injury: InjuryFetcher | None = None,
+    fetch_weather: WeatherFetcher | None = None,
+) -> ContextReport:
+    week, _default_kickoff, players = parse_players_payload(payload)
+    reports = [
+        evaluate_player(
+            p,
+            fetch_stats=fetch_stats,
+            fetch_injury=fetch_injury,
+            fetch_weather=fetch_weather,
+        )
+        for p in players
+    ]
+    return ContextReport(week=week, players=reports)

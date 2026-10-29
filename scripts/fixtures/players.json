@@ -1,26 +1,30 @@
 {
   "week": 8,
+  "kickoff_iso": "2026-10-26T17:00",
   "players": [
     {
       "name": "Patrick Mahomes",
       "position": "QB",
       "nfl_team": "KC",
       "opponent": "BUF",
-      "role": "roster"
+      "role": "roster",
+      "venue_team": "KC"
     },
     {
       "name": "Justin Tucker",
       "position": "K",
       "nfl_team": "BAL",
       "opponent": "CLE",
-      "role": "fa_target"
+      "role": "fa_target",
+      "venue_team": "BAL"
     },
     {
       "name": "Tyler Lockett",
       "position": "WR",
       "nfl_team": "SEA",
       "opponent": "ATL",
-      "role": "roster"
+      "role": "roster",
+      "venue_team": "ATL"
     }
   ]
 }

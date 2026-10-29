@@ -1,14 +1,19 @@
 # Yahoo Fantasy Advisor
 
-Config-driven fantasy advisor for Yahoo Fantasy Sports. A Cursor Automation reads your public Yahoo team and free-agent pages, cross-checks [Rotowire](https://www.rotowire.com/), and recommends waiver / IR / lineup moves. Results show up as a Cursor agent-run notification; you can also run the automation manually anytime.
+Config-driven fantasy advisor for Yahoo Fantasy Sports. A Cursor Automation reads your public Yahoo team and free-agent pages, cross-checks [Rotowire](https://www.rotowire.com/), runs an optional **context check** (season form, first-game-back, weather haircuts), and recommends waiver / IR / lineup moves. Results show up as a Cursor agent-run notification; you can also run the automation manually anytime.
 
 ## Layout
 
 ```text
-playbook.md       # Shared evaluation + report format (all sports)
+playbook.md                 # Shared evaluation + report format (all sports)
 sports/
-  nfl.md          # NFL league URLs, positions, Rotowire, schedule notes
-  # add baseball.md, basketball.md, … later
+  nfl.md                    # NFL league URLs, positions, Rotowire, context-check thresholds
+scripts/
+  context_check.py          # CLI: players.json → context_report.md
+  context_check/            # stats, injury, weather, scoring modules
+  requirements.txt          # httpx, beautifulsoup4
+  fixtures/                 # sample players.json + HTML/JSON fixtures
+.cursor/automations/        # Automation prompt draft (NFL)
 ```
 
 ## NFL (current)
@@ -22,15 +27,38 @@ sports/
 | Rotowire | https://www.rotowire.com/football/ |
 | Schedule | Tuesdays and Thursdays 9:00 AM ET (Cursor Automation) |
 
-## How to run
+## How to run (automation)
 
 1. Open **Cursor → Automations**.
 2. Open **Weekly Fantasy Advisor (NFL)** (or create it from the draft if you have not saved it yet).
 3. Confirm Cloud Agents are enabled: https://cursor.com/dashboard?tab=cloud-agents
-4. Use **Test** for a manual check, or wait for the Tuesday / Thursday morning schedule.
-5. When the run finishes, open the Cursor notification / run to read the report.
+4. Point the automation’s **git checkout** at this repo (and a branch with `scripts/`). The context-check step needs checkout + Python; without them the playbook says to skip the script and **not** invent haircuts.
+5. Use **Test** for a manual check, or wait for the Tuesday / Thursday morning schedule.
+6. When the run finishes, open the Cursor notification / run to read the report.
 
-The automation should follow `playbook.md` using `sports/nfl.md`. Point the automation’s git checkout at this repo and branch once a remote is available.
+The automation should follow `playbook.md` using `sports/nfl.md`.
+
+## Context check (local)
+
+```bash
+cd scripts
+python3 -m pip install -r requirements.txt
+# Offline dry-run (no network; uses fixtures):
+python3 context_check.py \
+  --players fixtures/players.json \
+  --out /tmp/context_report.md \
+  --json-out /tmp/context_report.json \
+  --offline
+# Live (needs network + espn_player_id / kickoff_iso on players where possible):
+python3 context_check.py --players players.json --out context_report.md
+```
+
+Unit tests:
+
+```bash
+cd scripts
+PYTHONPATH=. python3 -m unittest discover -s tests -v
+```
 
 ## Adding another sport
 

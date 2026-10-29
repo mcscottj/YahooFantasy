@@ -32,6 +32,46 @@ Example position-filtered starting points (adjust query params if Yahoo’s UI c
 
 From https://www.rotowire.com/football/, open the current week’s public **waiver wire**, **injury/news**, and **rankings / value meter** pieces. Yahoo projections are often Rotowire-powered already — treat articles and news as the extra signal.
 
+## Context check (NFL)
+
+Run after the Yahoo shortlist (roster + top FA targets). See `playbook.md` for the agent step and failure rules.
+
+| Tag | Haircut | Notes |
+|-----|---------|--------|
+| `first_game_back` | −20% | Returning from injury / absence |
+| `season_underperform` | −15% | Season PPG below position floor |
+| `cold_last_3` | −10% | Last-3 PPG ≤ 70% of season PPG (min 2 games) |
+| `weather_pass_game` | −10% | QB/WR/TE/K; outdoor adverse weather |
+| `weather_kick` | −15% | K only; wind ≥20 mph |
+
+- Form combo (`season_underperform` + `cold_last_3`) capped at **25%**; overall stacked haircut capped at **40%**.
+- Haircuts only discount; never boost.
+
+### Season PPG floors (`season_underperform`)
+
+| Pos | Floor |
+|-----|-------|
+| QB | 15 |
+| RB | 10 |
+| WR | 9 |
+| TE | 7 |
+| K | 7 |
+| DEF | 7 |
+
+### Weather thresholds
+
+- Dome / closed roof → no weather tags.
+- Outdoor: wind ≥15 mph **and/or** precip probability ≥50% → `weather_pass_game` (QB/WR/TE/K).
+- Outdoor: wind ≥20 mph → `weather_kick` (K).
+- Venue is the **home** team stadium (`venue_team` in `players.json`); Open-Meteo forecast at kickoff (no API key).
+
+### Data notes
+
+- Stats / first-game-back signals come from public ESPN-style pages (approximation). Custom Yahoo league scoring may diverge slightly from ESPN fantasy points — treat PPG tags as directional, not exact parity with Yahoo.
+- Per-player `data_gap` when a fetch fails; do not invent missing tags.
+- Script: `python scripts/context_check.py --players players.json --out context_report.md`. Offline dry-run: add `--offline` (uses `scripts/fixtures/`).
+- Automation must have **repo checkout + Python**. If missing, skip the script, note the gap, and do not invent haircuts.
+
 ## Sport-specific notes
 
 - Account for bye weeks and IR slots (injured WRs on IR, etc.).
