@@ -53,7 +53,7 @@ python3 context_check.py \
 python3 context_check.py --players players.json --out context_report.md
 ```
 
-`players.json` carries Yahoo **fantasy** PPG per player: `season_ppg`, `last3_ppg`, and optional `games_in_last3` (default 3). The agent fills these from Yahoo; ESPN is not used for form. The offline example (`fixtures/players.json`) includes these fields.
+`players.json` carries Yahoo **fantasy** PPG per player: `season_ppg`, `last3_ppg`, and optional `games_in_last3` (default 3). When a full fantasy game log is missing, include `yahoo_player_id` so the script can backfill from Sports game logs using league 55119 scoring. ESPN is not used for form. The offline example (`fixtures/players.json`) includes sample PPG fields.
 
 Unit tests:
 

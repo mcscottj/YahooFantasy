@@ -8,10 +8,13 @@ from typing import Any, Callable, Optional
 
 from .injury import fetch_first_game_back
 from .scoring import FormInputs, apply_haircuts, suggest_tags
+from .stats import PlayerStats
 from .weather import WeatherSnapshot, weather_for_game
+from .yahoo_sports import fetch_player_stats_from_sports
 
 InjuryFetcher = Callable[[str], Optional[bool]]
 WeatherFetcher = Callable[[str, str], Optional[WeatherSnapshot]]
+SportsStatsFetcher = Callable[[str, str], Optional[PlayerStats]]
 
 
 @dataclass
@@ -26,6 +29,7 @@ class PlayerInput:
     season_ppg: float | None = None
     last3_ppg: float | None = None
     games_in_last3: int | None = None
+    yahoo_player_id: str | None = None
 
 
 @dataclass
@@ -130,6 +134,11 @@ def parse_players_payload(payload: dict[str, Any]) -> tuple[int | None, str | No
                 season_ppg=_optional_float(row, "season_ppg"),
                 last3_ppg=_optional_float(row, "last3_ppg"),
                 games_in_last3=_optional_int(row, "games_in_last3"),
+                yahoo_player_id=(
+                    str(row["yahoo_player_id"])
+                    if row.get("yahoo_player_id")
+                    else None
+                ),
             )
         )
     return week if isinstance(week, int) else None, default_kickoff, players
@@ -140,26 +149,53 @@ def evaluate_player(
     *,
     fetch_injury: InjuryFetcher | None = None,
     fetch_weather: WeatherFetcher | None = None,
+    fetch_sports_stats: SportsStatsFetcher | None = None,
 ) -> PlayerReport:
     """Gather facts for one player and compute tags + suggested haircut."""
     data_gaps: list[str] = []
 
-    stats_ok = player.season_ppg is not None and player.last3_ppg is not None
+    season_ppg = (
+        float(player.season_ppg) if player.season_ppg is not None else None
+    )
+    last3_ppg = float(player.last3_ppg) if player.last3_ppg is not None else None
+    games_in_last3 = player.games_in_last3
+
+    # Backfill missing PPG from Yahoo Sports game log when id is present.
+    if (season_ppg is None or last3_ppg is None) and player.yahoo_player_id:
+        sports_fetcher = fetch_sports_stats or (
+            lambda pid, pos: fetch_player_stats_from_sports(pid, position=pos)
+        )
+        try:
+            fetched = sports_fetcher(player.yahoo_player_id, player.position)
+        except Exception:
+            fetched = None
+        if fetched is not None:
+            if season_ppg is None:
+                season_ppg = fetched.season_ppg
+            if last3_ppg is None:
+                last3_ppg = fetched.last3_ppg
+                if games_in_last3 is None:
+                    games_in_last3 = fetched.games_in_last3
+
     form = None
-    if not stats_ok:
-        data_gaps.append("stats")
-    else:
-        games = player.games_in_last3 if player.games_in_last3 is not None else 3
+    if season_ppg is not None and last3_ppg is not None:
+        games = games_in_last3 if games_in_last3 is not None else 3
         form = FormInputs(
             position=player.position,
-            season_ppg=float(player.season_ppg),
-            last3_ppg=float(player.last3_ppg),
+            season_ppg=season_ppg,
+            last3_ppg=last3_ppg,
             games_in_last3=games,
         )
-
-    # Report PPG from input (not from ESPN).
-    season_ppg = float(player.season_ppg) if player.season_ppg is not None else None
-    last3_ppg = float(player.last3_ppg) if player.last3_ppg is not None else None
+    elif season_ppg is not None:
+        # Season-only: allow season_underperform; suppress cold_last_3.
+        form = FormInputs(
+            position=player.position,
+            season_ppg=season_ppg,
+            last3_ppg=season_ppg,
+            games_in_last3=0,
+        )
+    else:
+        data_gaps.append("stats")
 
     injury_fetcher = fetch_injury or (
         lambda name: fetch_first_game_back(name)
@@ -247,6 +283,7 @@ def run_context_check(
     *,
     fetch_injury: InjuryFetcher | None = None,
     fetch_weather: WeatherFetcher | None = None,
+    fetch_sports_stats: SportsStatsFetcher | None = None,
 ) -> ContextReport:
     week, _default_kickoff, players = parse_players_payload(payload)
     reports = [
@@ -254,6 +291,7 @@ def run_context_check(
             p,
             fetch_injury=fetch_injury,
             fetch_weather=fetch_weather,
+            fetch_sports_stats=fetch_sports_stats,
         )
         for p in players
     ]

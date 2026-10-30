@@ -10,6 +10,11 @@ from pathlib import Path
 from context_check.fixtures_providers import make_fixture_providers
 from context_check.pipeline import parse_players_payload, run_context_check
 from context_check.report import format_json, format_markdown
+from context_check.stats import PlayerStats
+from context_check.yahoo_sports import (
+    parse_game_log_html,
+    parsed_log_to_player_stats,
+)
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 FIXTURES = SCRIPTS / "fixtures"
@@ -239,6 +244,80 @@ class ProvidedPpgFormTests(unittest.TestCase):
             _, _, players = parse_players_payload(payload)
             self.assertIsNone(players[0].season_ppg)
             self.assertIsNone(players[0].games_in_last3)
+
+
+class SeasonOnlyAndSportsBackfillTests(unittest.TestCase):
+    def test_season_only_underperform_without_cold(self) -> None:
+        payload = {
+            "week": 8,
+            "kickoff_iso": "2026-10-26T17:00",
+            "players": [
+                {
+                    "name": "Season Only",
+                    "position": "WR",
+                    "nfl_team": "SEA",
+                    "opponent": "ATL",
+                    "role": "roster",
+                    "venue_team": "ATL",
+                    "season_ppg": 8.0,
+                }
+            ],
+        }
+        _, fetch_injury, fetch_weather = make_fixture_providers(FIXTURES)
+        report = run_context_check(
+            payload,
+            fetch_injury=fetch_injury,
+            fetch_weather=fetch_weather,
+        )
+        p = report.players[0]
+        self.assertNotIn("stats", p.data_gaps)
+        self.assertIn("season_underperform", p.tags)
+        self.assertNotIn("cold_last_3", p.tags)
+        self.assertEqual(p.season_ppg, 8.0)
+        self.assertIsNone(p.last3_ppg)
+
+    def test_sports_backfill_fills_last3(self) -> None:
+        html = (
+            FIXTURES / "html" / "yahoo_sports_wr_gamelog.html"
+        ).read_text(encoding="utf-8")
+        parsed = parse_game_log_html(html, position="WR")
+        assert parsed is not None
+        stats = parsed_log_to_player_stats(parsed)
+
+        def fake_sports(pid: str, pos: str) -> PlayerStats:
+            self.assertEqual(pid, "40121")
+            self.assertEqual(pos, "WR")
+            return stats
+
+        payload = {
+            "week": 8,
+            "kickoff_iso": "2026-10-26T17:00",
+            "players": [
+                {
+                    "name": "Michael Wilson",
+                    "position": "WR",
+                    "nfl_team": "ARI",
+                    "opponent": "DEN",
+                    "role": "fa_target",
+                    "venue_team": "ARI",  # dome
+                    "yahoo_player_id": "40121",
+                    # season known from fantasy page; last3 missing
+                    "season_ppg": 9.5,
+                }
+            ],
+        }
+        _, fetch_injury, fetch_weather = make_fixture_providers(FIXTURES)
+        report = run_context_check(
+            payload,
+            fetch_injury=fetch_injury,
+            fetch_weather=fetch_weather,
+            fetch_sports_stats=fake_sports,
+        )
+        p = report.players[0]
+        self.assertNotIn("stats", p.data_gaps)
+        self.assertEqual(p.season_ppg, 9.5)  # agent value kept
+        self.assertAlmostEqual(p.last3_ppg, stats.last3_ppg, places=4)
+        self.assertIn("cold_last_3", p.tags)  # 6.57 <= 0.7*9.5
 
 
 class CliSmokeTests(unittest.TestCase):

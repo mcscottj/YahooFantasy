@@ -67,10 +67,12 @@ Run after the Yahoo shortlist (roster + top FA targets). See `playbook.md` for t
 
 ### Data notes
 
-- Form PPG is **agent-supplied Yahoo fantasy PPG** (`season_ppg`, `last3_ppg`, optional `games_in_last3`) in `players.json`. ESPN is not used for form.
-- Last-3 may be approximated from recent weekly fantasy points when Yahoo has no explicit last-3 average. Missing PPG → `data_gaps: stats`, no form tags.
+- Form PPG is preferably **agent-supplied Yahoo fantasy PPG** (`season_ppg`, `last3_ppg`, optional `games_in_last3`) in `players.json`. ESPN is not used for form.
+- When last-3 is missing, set `yahoo_player_id` (from `https://sports.yahoo.com/nfl/players/{id}/`). The script fetches that game log and scores weeks with **hardcoded league 55119** rules (half-PPR, etc.) from https://football.fantasysports.yahoo.com/f1/55119/settings — refresh `scoring_rules.py` manually if settings change.
+- Season-only (`season_ppg` without last-3): `season_underperform` may apply; `cold_last_3` will not. No usable season PPG after backfill → `data_gaps: stats`, no form tags.
+- Computed Sports FPTS may diverge slightly from Yahoo’s official fantasy log when the Sports table omits rare plays (fum/2PC/etc.).
 - `first_game_back` still comes from public injury pages (unrelated to PPG).
-- Per-player `data_gap` when a fetch fails; do not invent missing tags.
+- Per-player `data_gaps` when a fetch fails; do not invent missing tags.
 - Script: `python scripts/context_check.py --players players.json --out context_report.md`. Offline dry-run: add `--offline` (uses `scripts/fixtures/`).
 - Automation must have **repo checkout + Python**. If missing, skip the script, note the gap, and do not invent haircuts.
 
