@@ -12,7 +12,7 @@ Sport-agnostic evaluation instructions. Pair this file with a sport config under
 1. **Roster** — Fetch the Yahoo team URL. Extract starters, bench, IR (or sport equivalent), injury/status flags, bye weeks if applicable, projected points, and ownership/start rates when shown.
 2. **Free agents** — Fetch Yahoo free agents by each position in the config. Do not rely on the default first page alone; use position filters / sort by projection or ownership so stronger available players are visible.
 3. **Context check** — After building the Yahoo shortlist (full roster + top FA targets under consideration — not the full FA pool):
-   1. Write `players.json` with fields: `week`, and per player `name`, `position`, `nfl_team`, `opponent`, `role` (`roster` | `fa_target`). Optional but recommended: `kickoff_iso`, `venue_team` (home team for weather), `espn_player_id`.
+   1. Write `players.json` with fields: `week`, and per player `name`, `position`, `nfl_team`, `opponent`, `role` (`roster` | `fa_target`). Form stats: `season_ppg` and `last3_ppg` from Yahoo **fantasy** points per game (not yards); optional `games_in_last3` (default 3). If Yahoo does not show a last-3 average, average the last 2–3 visible weekly fantasy point totals; if still unknown, omit the fields and accept `data_gaps: stats`. Optional but recommended: `kickoff_iso`, `venue_team` (home team for weather).
    2. Run: `python scripts/context_check.py --players players.json --out context_report.md` (optional `--json-out context_report.json`). Install deps from `scripts/requirements.txt` if needed.
    3. Read the report. Apply **suggested haircuts only as discounts** when reconciling projections:
       `adjusted = yahoo_proj × (1 − suggested_haircut_pct/100)`.

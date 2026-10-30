@@ -8,7 +8,9 @@
       "nfl_team": "KC",
       "opponent": "BUF",
       "role": "roster",
-      "venue_team": "KC"
+      "venue_team": "KC",
+      "season_ppg": 18.5,
+      "last3_ppg": 12.0
     },
     {
       "name": "Justin Tucker",
@@ -16,7 +18,9 @@
       "nfl_team": "BAL",
       "opponent": "CLE",
       "role": "fa_target",
-      "venue_team": "BAL"
+      "venue_team": "BAL",
+      "season_ppg": 8.0,
+      "last3_ppg": 9.0
     },
     {
       "name": "Tyler Lockett",
@@ -24,7 +28,9 @@
       "nfl_team": "SEA",
       "opponent": "ATL",
       "role": "roster",
-      "venue_team": "ATL"
+      "venue_team": "ATL",
+      "season_ppg": 8.0,
+      "last3_ppg": 4.0
     }
   ]
 }

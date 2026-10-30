@@ -49,9 +49,11 @@ python3 context_check.py \
   --out /tmp/context_report.md \
   --json-out /tmp/context_report.json \
   --offline
-# Live (needs network + espn_player_id / kickoff_iso on players where possible):
+# Live (weather needs network + kickoff_iso / venue_team; form needs season_ppg / last3_ppg):
 python3 context_check.py --players players.json --out context_report.md
 ```
+
+`players.json` carries Yahoo **fantasy** PPG per player: `season_ppg`, `last3_ppg`, and optional `games_in_last3` (default 3). The agent fills these from Yahoo; ESPN is not used for form. The offline example (`fixtures/players.json`) includes these fields.
 
 Unit tests:
 

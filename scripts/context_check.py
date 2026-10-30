@@ -57,21 +57,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: invalid JSON in {players_path}: {exc}", file=sys.stderr)
         return 1
 
-    fetch_stats = fetch_injury = fetch_weather = None
+    fetch_injury = fetch_weather = None
     if args.offline:
         root = Path(args.fixtures_root) if args.fixtures_root else None
-        fetch_stats, fetch_injury, fetch_weather = make_fixture_providers(root)
-        # Map missing espn ids to fixture name keys so offline stats resolve.
-        for row in payload.get("players") or []:
-            if isinstance(row, dict) and not row.get("espn_player_id"):
-                name = str(row.get("name") or "").strip().lower()
-                if name:
-                    row["espn_player_id"] = f"fixture:{name}"
+        _, fetch_injury, fetch_weather = make_fixture_providers(root)
 
     try:
         report = run_context_check(
             payload,
-            fetch_stats=fetch_stats,
             fetch_injury=fetch_injury,
             fetch_weather=fetch_weather,
         )

@@ -67,7 +67,9 @@ Run after the Yahoo shortlist (roster + top FA targets). See `playbook.md` for t
 
 ### Data notes
 
-- Stats / first-game-back signals come from public ESPN-style pages (approximation). Custom Yahoo league scoring may diverge slightly from ESPN fantasy points — treat PPG tags as directional, not exact parity with Yahoo.
+- Form PPG is **agent-supplied Yahoo fantasy PPG** (`season_ppg`, `last3_ppg`, optional `games_in_last3`) in `players.json`. ESPN is not used for form.
+- Last-3 may be approximated from recent weekly fantasy points when Yahoo has no explicit last-3 average. Missing PPG → `data_gaps: stats`, no form tags.
+- `first_game_back` still comes from public injury pages (unrelated to PPG).
 - Per-player `data_gap` when a fetch fails; do not invent missing tags.
 - Script: `python scripts/context_check.py --players players.json --out context_report.md`. Offline dry-run: add `--offline` (uses `scripts/fixtures/`).
 - Automation must have **repo checkout + Python**. If missing, skip the script, note the gap, and do not invent haircuts.

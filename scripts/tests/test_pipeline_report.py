@@ -34,12 +34,9 @@ class ParsePlayersTests(unittest.TestCase):
 class OfflinePipelineTests(unittest.TestCase):
     def test_offline_run_produces_tags_and_gaps(self) -> None:
         payload = json.loads((FIXTURES / "players.json").read_text(encoding="utf-8"))
-        for row in payload["players"]:
-            row["espn_player_id"] = f"fixture:{row['name'].lower()}"
-        fetch_stats, fetch_injury, fetch_weather = make_fixture_providers(FIXTURES)
+        _, fetch_injury, fetch_weather = make_fixture_providers(FIXTURES)
         report = run_context_check(
             payload,
-            fetch_stats=fetch_stats,
             fetch_injury=fetch_injury,
             fetch_weather=fetch_weather,
         )
@@ -48,12 +45,19 @@ class OfflinePipelineTests(unittest.TestCase):
         by_name = {p.name: p for p in report.players}
         lockett = by_name["Tyler Lockett"]
         self.assertIn("first_game_back", lockett.tags)
+        self.assertIn("season_underperform", lockett.tags)
+        self.assertIn("cold_last_3", lockett.tags)
+        self.assertNotIn("stats", lockett.data_gaps)
+        self.assertEqual(lockett.season_ppg, 8.0)
+        self.assertEqual(lockett.last3_ppg, 4.0)
         self.assertTrue(lockett.suggested_haircut_pct > 0)
         self.assertIsNotNone(lockett.weather)
         self.assertTrue(lockett.weather["dome"])
 
         mahomes = by_name["Patrick Mahomes"]
         self.assertIn("weather_pass_game", mahomes.tags)
+        self.assertIn("cold_last_3", mahomes.tags)  # 12.0 <= 0.7 * 18.5
+        self.assertNotIn("stats", mahomes.data_gaps)
         self.assertEqual(mahomes.first_game_back, False)
 
         tucker = by_name["Justin Tucker"]
@@ -71,14 +75,14 @@ class OfflinePipelineTests(unittest.TestCase):
                     "opponent": "ATL",
                     "role": "roster",
                     "venue_team": "ATL",
-                    "espn_player_id": "fixture:tyler lockett",
+                    "season_ppg": 8.0,
+                    "last3_ppg": 4.0,
                 }
             ],
         }
-        fetch_stats, fetch_injury, fetch_weather = make_fixture_providers(FIXTURES)
+        _, fetch_injury, fetch_weather = make_fixture_providers(FIXTURES)
         report = run_context_check(
             payload,
-            fetch_stats=fetch_stats,
             fetch_injury=fetch_injury,
             fetch_weather=fetch_weather,
         )
@@ -91,6 +95,150 @@ class OfflinePipelineTests(unittest.TestCase):
         self.assertEqual(data["week"], 1)
         self.assertEqual(data["players"][0]["name"], "Tyler Lockett")
         self.assertIn("suggested_haircut_pct", data["players"][0])
+
+
+class ProvidedPpgFormTests(unittest.TestCase):
+    def test_parses_ppg_fields(self) -> None:
+        week, kickoff, players = parse_players_payload(
+            {
+                "week": 8,
+                "players": [
+                    {
+                        "name": "A",
+                        "position": "WR",
+                        "nfl_team": "SEA",
+                        "season_ppg": 8.0,
+                        "last3_ppg": 4.0,
+                        "games_in_last3": 3,
+                    }
+                ],
+            }
+        )
+        self.assertEqual(players[0].season_ppg, 8.0)
+        self.assertEqual(players[0].last3_ppg, 4.0)
+        self.assertEqual(players[0].games_in_last3, 3)
+
+    def test_form_tags_from_provided_ppg_no_stats_fetcher(self) -> None:
+        # WR floor 9 → underperform; last3 4 <= 0.7*8 → cold
+        payload = {
+            "week": 8,
+            "kickoff_iso": "2026-10-26T17:00",
+            "players": [
+                {
+                    "name": "Cold Wr",
+                    "position": "WR",
+                    "nfl_team": "SEA",
+                    "opponent": "ATL",
+                    "role": "roster",
+                    "venue_team": "ATL",  # dome → no weather tags
+                    "season_ppg": 8.0,
+                    "last3_ppg": 4.0,
+                }
+            ],
+        }
+        _, fetch_injury, fetch_weather = make_fixture_providers(FIXTURES)
+        report = run_context_check(
+            payload,
+            fetch_injury=fetch_injury,
+            fetch_weather=fetch_weather,
+        )
+        p = report.players[0]
+        self.assertIn("season_underperform", p.tags)
+        self.assertIn("cold_last_3", p.tags)
+        self.assertNotIn("stats", p.data_gaps)
+        self.assertEqual(p.season_ppg, 8.0)
+        self.assertEqual(p.last3_ppg, 4.0)
+
+    def test_missing_ppg_is_stats_data_gap_no_form_tags(self) -> None:
+        payload = {
+            "week": 8,
+            "kickoff_iso": "2026-10-26T17:00",
+            "players": [
+                {
+                    "name": "No Ppg",
+                    "position": "QB",
+                    "nfl_team": "KC",
+                    "opponent": "BUF",
+                    "role": "roster",
+                    "venue_team": "KC",
+                }
+            ],
+        }
+        _, fetch_injury, fetch_weather = make_fixture_providers(FIXTURES)
+        report = run_context_check(
+            payload,
+            fetch_injury=fetch_injury,
+            fetch_weather=fetch_weather,
+        )
+        p = report.players[0]
+        self.assertIn("stats", p.data_gaps)
+        self.assertNotIn("season_underperform", p.tags)
+        self.assertNotIn("cold_last_3", p.tags)
+        # weather may still apply for outdoor KC
+        self.assertIsNone(p.season_ppg)
+        self.assertIsNone(p.last3_ppg)
+
+    def test_unparseable_ppg_is_stats_gap_and_run_completes(self) -> None:
+        payload = {
+            "week": 8,
+            "kickoff_iso": "2026-10-26T17:00",
+            "players": [
+                {
+                    "name": "Bad Ppg",
+                    "position": "QB",
+                    "nfl_team": "KC",
+                    "opponent": "BUF",
+                    "role": "roster",
+                    "venue_team": "KC",
+                    "season_ppg": "N/A",
+                    "last3_ppg": 12.0,
+                },
+                {
+                    "name": "Cold Wr",
+                    "position": "WR",
+                    "nfl_team": "SEA",
+                    "opponent": "ATL",
+                    "role": "roster",
+                    "venue_team": "ATL",
+                    "season_ppg": 8.0,
+                    "last3_ppg": 4.0,
+                },
+            ],
+        }
+        _, fetch_injury, fetch_weather = make_fixture_providers(FIXTURES)
+        report = run_context_check(
+            payload,
+            fetch_injury=fetch_injury,
+            fetch_weather=fetch_weather,
+        )
+        self.assertEqual(len(report.players), 2)
+        bad, good = report.players
+        self.assertIn("stats", bad.data_gaps)
+        self.assertIsNone(bad.season_ppg)
+        self.assertNotIn("season_underperform", bad.tags)
+        self.assertNotIn("cold_last_3", bad.tags)
+        self.assertNotIn("weather", bad.data_gaps)  # injury/weather still evaluated
+        self.assertIsNotNone(bad.weather)
+        self.assertNotIn("stats", good.data_gaps)
+        self.assertIn("cold_last_3", good.tags)
+
+    def test_non_finite_and_bool_ppg_treated_as_missing(self) -> None:
+        for bad in (float("nan"), float("inf"), True):
+            payload = {
+                "players": [
+                    {
+                        "name": "X",
+                        "position": "WR",
+                        "nfl_team": "SEA",
+                        "season_ppg": bad,
+                        "last3_ppg": 5.0,
+                        "games_in_last3": "x",
+                    }
+                ]
+            }
+            _, _, players = parse_players_payload(payload)
+            self.assertIsNone(players[0].season_ppg)
+            self.assertIsNone(players[0].games_in_last3)
 
 
 class CliSmokeTests(unittest.TestCase):

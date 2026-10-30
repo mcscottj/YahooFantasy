@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Optional
 
 from .injury import fetch_first_game_back
 from .scoring import FormInputs, apply_haircuts, suggest_tags
-from .stats import PlayerStats, fetch_player_stats
 from .weather import WeatherSnapshot, weather_for_game
 
-StatsFetcher = Callable[[str], Optional[PlayerStats]]
 InjuryFetcher = Callable[[str], Optional[bool]]
 WeatherFetcher = Callable[[str, str], Optional[WeatherSnapshot]]
 
@@ -22,9 +21,11 @@ class PlayerInput:
     nfl_team: str
     opponent: str = ""
     role: str = "roster"
-    espn_player_id: str | None = None
     venue_team: str | None = None
     kickoff_iso: str | None = None
+    season_ppg: float | None = None
+    last3_ppg: float | None = None
+    games_in_last3: int | None = None
 
 
 @dataclass
@@ -56,6 +57,33 @@ class ContextReport:
             "week": self.week,
             "players": [p.to_dict() for p in self.players],
         }
+
+
+def _optional_float(row: dict, key: str) -> float | None:
+    """Parse a float; return None when missing, unparseable, bool, or non-finite."""
+    value = row.get(key)
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(result):
+        return None
+    return result
+
+
+def _optional_int(row: dict, key: str) -> int | None:
+    """Parse an int; return None when missing, unparseable, bool, or non-finite."""
+    value = row.get(key)
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def parse_players_payload(payload: dict[str, Any]) -> tuple[int | None, str | None, list[PlayerInput]]:
@@ -93,17 +121,15 @@ def parse_players_payload(payload: dict[str, Any]) -> tuple[int | None, str | No
                 nfl_team=str(nfl_team),
                 opponent=str(row.get("opponent") or ""),
                 role=str(row.get("role") or "roster"),
-                espn_player_id=(
-                    str(row["espn_player_id"])
-                    if row.get("espn_player_id")
-                    else None
-                ),
                 venue_team=(
                     str(row["venue_team"])
                     if row.get("venue_team")
                     else None
                 ),
                 kickoff_iso=str(kickoff) if kickoff else None,
+                season_ppg=_optional_float(row, "season_ppg"),
+                last3_ppg=_optional_float(row, "last3_ppg"),
+                games_in_last3=_optional_int(row, "games_in_last3"),
             )
         )
     return week if isinstance(week, int) else None, default_kickoff, players
@@ -112,24 +138,28 @@ def parse_players_payload(payload: dict[str, Any]) -> tuple[int | None, str | No
 def evaluate_player(
     player: PlayerInput,
     *,
-    fetch_stats: StatsFetcher | None = None,
     fetch_injury: InjuryFetcher | None = None,
     fetch_weather: WeatherFetcher | None = None,
 ) -> PlayerReport:
     """Gather facts for one player and compute tags + suggested haircut."""
     data_gaps: list[str] = []
 
-    stats: Optional[PlayerStats] = None
-    if player.espn_player_id:
-        fetcher = fetch_stats or (lambda pid: fetch_player_stats(pid))
-        try:
-            stats = fetcher(player.espn_player_id)
-        except Exception:
-            stats = None
-        if stats is None:
-            data_gaps.append("stats")
-    else:
+    stats_ok = player.season_ppg is not None and player.last3_ppg is not None
+    form = None
+    if not stats_ok:
         data_gaps.append("stats")
+    else:
+        games = player.games_in_last3 if player.games_in_last3 is not None else 3
+        form = FormInputs(
+            position=player.position,
+            season_ppg=float(player.season_ppg),
+            last3_ppg=float(player.last3_ppg),
+            games_in_last3=games,
+        )
+
+    # Report PPG from input (not from ESPN).
+    season_ppg = float(player.season_ppg) if player.season_ppg is not None else None
+    last3_ppg = float(player.last3_ppg) if player.last3_ppg is not None else None
 
     injury_fetcher = fetch_injury or (
         lambda name: fetch_first_game_back(name)
@@ -174,15 +204,6 @@ def evaluate_player(
         else:
             data_gaps.append("weather")
 
-    form = None
-    if stats is not None:
-        form = FormInputs(
-            position=player.position,
-            season_ppg=stats.season_ppg,
-            last3_ppg=stats.last3_ppg,
-            games_in_last3=stats.games_in_last3,
-        )
-
     tags = suggest_tags(
         form=form,
         first_game_back=first_game_back if first_game_back is not None else None,
@@ -211,8 +232,8 @@ def evaluate_player(
         nfl_team=player.nfl_team,
         opponent=player.opponent,
         role=player.role,
-        season_ppg=stats.season_ppg if stats else None,
-        last3_ppg=stats.last3_ppg if stats else None,
+        season_ppg=season_ppg,
+        last3_ppg=last3_ppg,
         first_game_back=first_game_back,
         weather=weather_summary,
         tags=haircut.tags,
@@ -224,7 +245,6 @@ def evaluate_player(
 def run_context_check(
     payload: dict[str, Any],
     *,
-    fetch_stats: StatsFetcher | None = None,
     fetch_injury: InjuryFetcher | None = None,
     fetch_weather: WeatherFetcher | None = None,
 ) -> ContextReport:
@@ -232,7 +252,6 @@ def run_context_check(
     reports = [
         evaluate_player(
             p,
-            fetch_stats=fetch_stats,
             fetch_injury=fetch_injury,
             fetch_weather=fetch_weather,
         )
