@@ -52,12 +52,14 @@ def make_fixture_providers(fixtures_root: Path | None = None):
             (html / filename).read_text(encoding="utf-8")
         )
 
-    def fetch_injury(player_name: str) -> Optional[bool]:
-        # Prefer first-game-back fixture when the player is mentioned there.
-        if parse_first_game_back_html(injury_html_fgb, player_name=player_name):
+    def fetch_injury(player_name: str, position: str | None = None) -> Optional[bool]:
+        # Prefer first-game-back fixture when the player is listed there.
+        if parse_first_game_back_html(
+            injury_html_fgb, player_name=player_name, position=position
+        ):
             return True
         return parse_first_game_back_html(
-            injury_html_healthy, player_name=player_name
+            injury_html_healthy, player_name=player_name, position=position
         )
 
     def fetch_weather(nfl_team: str, kickoff_iso: str) -> Optional[WeatherSnapshot]:

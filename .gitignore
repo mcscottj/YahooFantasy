@@ -2,4 +2,9 @@
 .DS_Store
 local_docs/
 memory-bank/
-
+__pycache__/
+*.pyc
+# per-run outputs from the advisor
+/players.json
+/context_report.md
+/context_report.json

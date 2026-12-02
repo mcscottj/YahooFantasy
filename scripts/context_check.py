@@ -20,7 +20,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from context_check.fixtures_providers import make_fixture_providers
-from context_check.pipeline import run_context_check
+from context_check.pipeline import default_fantasy_fetcher, run_context_check
 from context_check.report import format_json, format_markdown
 
 
@@ -58,6 +58,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     fetch_injury = fetch_weather = None
+    fetch_fantasy_stats = None
+    if not args.offline and isinstance(payload, dict):
+        fetch_fantasy_stats = default_fantasy_fetcher(payload)
     if args.offline:
         root = Path(args.fixtures_root) if args.fixtures_root else None
         _, fetch_injury, fetch_weather = make_fixture_providers(root)
@@ -67,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
             payload,
             fetch_injury=fetch_injury,
             fetch_weather=fetch_weather,
+            fetch_fantasy_stats=fetch_fantasy_stats,
         )
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)

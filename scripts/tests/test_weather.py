@@ -45,6 +45,28 @@ class ParseOpenMeteoTests(unittest.TestCase):
         self.assertAlmostEqual(snap.wind_mph, 18.5, places=1)
         self.assertEqual(snap.precip_pct, 55)
 
+    def test_kickoff_with_utc_offset_is_converted(self) -> None:
+        payload = json.loads(
+            (FIXTURES / "open_meteo_forecast.json").read_text(encoding="utf-8")
+        )
+        # 17:00 Eastern == 21:00Z in October (EDT); used to raise TypeError.
+        snap = parse_open_meteo_forecast(payload, kickoff_iso="2026-10-26T21:00:00Z")
+        self.assertIsNotNone(snap)
+        assert snap is not None
+        self.assertAlmostEqual(snap.wind_mph, 18.5, places=1)
+        snap2 = parse_open_meteo_forecast(
+            payload, kickoff_iso="2026-10-26T17:00:00-04:00"
+        )
+        self.assertEqual(snap, snap2)
+
+    def test_kickoff_outside_forecast_window_returns_none(self) -> None:
+        payload = json.loads(
+            (FIXTURES / "open_meteo_forecast.json").read_text(encoding="utf-8")
+        )
+        self.assertIsNone(
+            parse_open_meteo_forecast(payload, kickoff_iso="2026-12-25T17:00")
+        )
+
     def test_empty_hourly_returns_none(self) -> None:
         self.assertIsNone(
             parse_open_meteo_forecast({"hourly": {}}, kickoff_iso="2026-10-26T17:00")

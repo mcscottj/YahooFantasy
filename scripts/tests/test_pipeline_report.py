@@ -11,10 +11,7 @@ from context_check.fixtures_providers import make_fixture_providers
 from context_check.pipeline import parse_players_payload, run_context_check
 from context_check.report import format_json, format_markdown
 from context_check.stats import PlayerStats
-from context_check.yahoo_sports import (
-    parse_game_log_html,
-    parsed_log_to_player_stats,
-)
+from context_check.yahoo_fantasy import PlayerKey
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 FIXTURES = SCRIPTS / "fixtures"
@@ -276,17 +273,14 @@ class SeasonOnlyAndSportsBackfillTests(unittest.TestCase):
         self.assertEqual(p.season_ppg, 8.0)
         self.assertIsNone(p.last3_ppg)
 
-    def test_sports_backfill_fills_last3(self) -> None:
-        html = (
-            FIXTURES / "html" / "yahoo_sports_wr_gamelog.html"
-        ).read_text(encoding="utf-8")
-        parsed = parse_game_log_html(html, position="WR")
-        assert parsed is not None
-        stats = parsed_log_to_player_stats(parsed)
+    def test_fantasy_backfill_fills_recent_form(self) -> None:
+        stats = PlayerStats(
+            season_ppg=10.0, last3_ppg=6.0, games_played=11, games_in_last3=4
+        )
+        seen: list[PlayerKey] = []
 
-        def fake_sports(pid: str, pos: str) -> PlayerStats:
-            self.assertEqual(pid, "40121")
-            self.assertEqual(pos, "WR")
+        def fake_fantasy(key: PlayerKey) -> PlayerStats:
+            seen.append(key)
             return stats
 
         payload = {
@@ -301,7 +295,7 @@ class SeasonOnlyAndSportsBackfillTests(unittest.TestCase):
                     "role": "fa_target",
                     "venue_team": "ARI",  # dome
                     "yahoo_player_id": "40121",
-                    # season known from fantasy page; last3 missing
+                    # season known from fantasy page; recent form missing
                     "season_ppg": 9.5,
                 }
             ],
@@ -311,13 +305,27 @@ class SeasonOnlyAndSportsBackfillTests(unittest.TestCase):
             payload,
             fetch_injury=fetch_injury,
             fetch_weather=fetch_weather,
-            fetch_sports_stats=fake_sports,
+            fetch_fantasy_stats=fake_fantasy,
         )
         p = report.players[0]
+        self.assertEqual(seen[0].yahoo_player_id, "40121")
+        self.assertEqual(seen[0].role, "fa_target")
         self.assertNotIn("stats", p.data_gaps)
         self.assertEqual(p.season_ppg, 9.5)  # agent value kept
-        self.assertAlmostEqual(p.last3_ppg, stats.last3_ppg, places=4)
-        self.assertIn("cold_last_3", p.tags)  # 6.57 <= 0.7*9.5
+        self.assertAlmostEqual(p.last3_ppg, 6.0, places=4)
+        self.assertIn("cold_last_3", p.tags)  # 6.0 <= 0.7*9.5
+
+    def test_no_backfill_without_fetcher(self) -> None:
+        payload = {
+            "players": [
+                {"name": "Nobody", "position": "WR", "nfl_team": "ARI"}
+            ],
+        }
+        _, fetch_injury, fetch_weather = make_fixture_providers(FIXTURES)
+        report = run_context_check(
+            payload, fetch_injury=fetch_injury, fetch_weather=fetch_weather
+        )
+        self.assertIn("stats", report.players[0].data_gaps)
 
 
 class CliSmokeTests(unittest.TestCase):

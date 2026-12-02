@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from typing import Any, Callable, Optional
+from zoneinfo import ZoneInfo
 
 from .stadiums import get_stadium
 
 JsonFetchFn = Callable[[str], dict[str, Any]]
 
 OPEN_METEO_BASE = "https://api.open-meteo.com/v1/forecast"
+FORECAST_TZ = ZoneInfo("America/New_York")
+# Kickoff must fall within this many seconds of an hourly sample (else the game
+# is outside the forecast window and we must not borrow another day's weather).
+MAX_SAMPLE_GAP_S = 2 * 3600
 
 
 @dataclass(frozen=True)
@@ -59,6 +66,9 @@ def parse_open_meteo_forecast(
         if best_delta is None or delta < best_delta:
             best_delta = delta
             best_i = i
+
+    if best_delta is None or best_delta > MAX_SAMPLE_GAP_S:
+        return None
 
     wind = winds[best_i]
     precip = precips[best_i]
@@ -112,17 +122,46 @@ def weather_for_game(
 
 
 def _parse_iso(value: str) -> datetime:
-    # Open-Meteo hourly times look like 2026-10-26T17:00 (no tz).
-    cleaned = value.replace("Z", "+00:00")
-    if len(cleaned) == 16:
-        return datetime.fromisoformat(cleaned)
-    return datetime.fromisoformat(cleaned)
+    """Parse to a naive America/New_York datetime.
+
+    Open-Meteo hourly times are naive Eastern (we request that timezone).
+    Kickoffs may arrive with an offset or Z (e.g. 2026-12-07T13:00:00-05:00);
+    convert those to Eastern so naive/aware comparisons never raise.
+    """
+    parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(FORECAST_TZ).replace(tzinfo=None)
+    return parsed
 
 
 def _default_fetch_json(url: str) -> dict[str, Any]:
+    # Copy so callers can't mutate the cached payload.
+    return dict(_cached_fetch_json(url))
+
+
+@lru_cache(maxsize=64)
+def _cached_fetch_json(url: str) -> dict[str, Any]:
+    """One request per stadium per run, with retries (Open-Meteo throttles bursts)."""
     import httpx
 
-    with httpx.Client(timeout=20.0, follow_redirects=True) as client:
-        resp = client.get(url, headers={"User-Agent": "yahoofantasy-context-check/0.1"})
-        resp.raise_for_status()
-        return resp.json()
+    last_exc: Exception | None = None
+    for attempt in range(4):
+        if attempt:
+            time.sleep(1.5 * attempt)
+        try:
+            with httpx.Client(timeout=20.0, follow_redirects=True) as client:
+                resp = client.get(
+                    url, headers={"User-Agent": "yahoofantasy-context-check/0.2"}
+                )
+            if resp.status_code == 429 or resp.status_code >= 500:
+                last_exc = RuntimeError(f"HTTP {resp.status_code}")
+                continue
+            resp.raise_for_status()
+            payload = resp.json()
+            if not (payload.get("hourly") or {}).get("time"):
+                last_exc = RuntimeError("empty forecast")
+                continue
+            return payload
+        except Exception as exc:
+            last_exc = exc
+    raise last_exc or RuntimeError("weather fetch failed")

@@ -1,47 +1,118 @@
-"""Public injury / first-game-back signal fetchers."""
+"""Public injury / first-game-back signal from ESPN's league injury page.
+
+ESPN lists one table per team with NAME / POS / EST. RETURN DATE / STATUS /
+COMMENT columns. We match the player's own row by full name (and position when
+given) and only read that row's comment. Players not listed are healthy → False.
+
+Earlier versions searched the whole page text for the last name and for return
+phrases anywhere, which flagged almost every player (e.g. "Love" matched
+Jeremiyah Love, and ".* after missing" spanned several teams).
+"""
 
 from __future__ import annotations
 
 import re
+import time
+from dataclasses import dataclass
+from functools import lru_cache
 from typing import Callable, Optional
 
 from bs4 import BeautifulSoup
 
+from .yahoo_fantasy import normalize_name
+
 FetchFn = Callable[[str], str]
 
-# Phrases that indicate a return from absence / IR this week.
+# Phrases (within one player's comment) that indicate a return this week.
 _FIRST_GAME_BACK_PATTERNS = [
-    re.compile(r"first game back", re.I),
-    re.compile(r"first game since", re.I),
-    re.compile(r"returns? (this|sunday|monday|thursday) .* after missing", re.I),
-    re.compile(r"cleared .* (will|expected to) play", re.I),
+    re.compile(r"first game (back|since)", re.I),
+    re.compile(
+        r"\b(activated|reinstated)\b.{0,40}\b(injured reserve|IR|PUP|NFI|reserve)\b",
+        re.I,
+    ),
+    re.compile(r"\breturns?\b.{0,60}\bafter missing\b", re.I),
+    re.compile(
+        r"\b(will|expected to|set to|is going to)\b.{0,30}\b(play|return|suit up)\b"
+        r".{0,60}\bafter missing\b",
+        re.I,
+    ),
+    re.compile(r"\bcleared\b.{0,60}\b(will|expected to|set to)\b.{0,20}\bplay\b", re.I),
 ]
 
+# Phrases that negate a return ("won't play until after the bye").
+_NEGATIONS = re.compile(
+    r"\b(won't|will not|isn't|is not|not expected to|unlikely to|ruled out)\b", re.I
+)
 
-def parse_first_game_back_html(html: str, *, player_name: str) -> bool:
-    """Return True when page text for this player implies first game back.
+_POSITION_ALIASES = {"K": {"K", "PK"}, "PK": {"K", "PK"}}
 
-    Conservative: requires the player name (or last name) near return language.
-    Does not invent a positive signal from a blank/unrelated page.
-    """
+
+@dataclass(frozen=True)
+class InjuryRow:
+    name: str
+    position: str
+    status: str
+    comment: str
+
+
+def parse_injury_rows(html: str) -> list[InjuryRow]:
     soup = BeautifulSoup(html, "html.parser")
-    text = soup.get_text(" ", strip=True)
-    if not _player_mentioned(text, player_name):
-        return False
-    return any(p.search(text) for p in _FIRST_GAME_BACK_PATTERNS)
+    rows: list[InjuryRow] = []
+    for table in soup.find_all("table"):
+        headers = [
+            th.get_text(" ", strip=True).upper() for th in table.find_all("th")
+        ]
+        if "NAME" not in headers or "COMMENT" not in headers:
+            continue
+        idx = {h: i for i, h in enumerate(headers)}
+        for tr in table.find_all("tr"):
+            cells = tr.find_all("td")
+            if len(cells) < len(headers):
+                continue
+
+            def cell(label: str) -> str:
+                i = idx.get(label)
+                return cells[i].get_text(" ", strip=True) if i is not None else ""
+
+            rows.append(
+                InjuryRow(
+                    name=cell("NAME"),
+                    position=cell("POS"),
+                    status=cell("STATUS"),
+                    comment=cell("COMMENT"),
+                )
+            )
+    return rows
 
 
-def _player_mentioned(text: str, player_name: str) -> bool:
-    name = player_name.strip()
-    if not name:
-        return False
-    if re.search(re.escape(name), text, re.I):
-        return True
-    parts = name.split()
-    if len(parts) >= 2:
-        last = parts[-1]
-        return bool(re.search(rf"\b{re.escape(last)}\b", text, re.I))
+def comment_implies_first_game_back(comment: str) -> bool:
+    for pattern in _FIRST_GAME_BACK_PATTERNS:
+        m = pattern.search(comment)
+        if m and not _NEGATIONS.search(comment[max(0, m.start() - 40) : m.end()]):
+            return True
     return False
+
+
+def find_player_rows(
+    rows: list[InjuryRow], *, player_name: str, position: str | None = None
+) -> list[InjuryRow]:
+    target = normalize_name(player_name)
+    if not target:
+        return []
+    hits = [r for r in rows if normalize_name(r.name) == target]
+    if position and len(hits) > 1:
+        allowed = _POSITION_ALIASES.get(position.upper(), {position.upper()})
+        hits = [r for r in hits if r.position.upper() in allowed]
+    return hits
+
+
+def parse_first_game_back_html(
+    html: str, *, player_name: str, position: str | None = None
+) -> bool:
+    """True only when this player's own row says they return this week."""
+    rows = parse_injury_rows(html)
+    hits = find_player_rows(rows, player_name=player_name, position=position)
+    return any(comment_implies_first_game_back(r.comment) for r in hits)
 
 
 def espn_injuries_url() -> str:
@@ -51,27 +122,39 @@ def espn_injuries_url() -> str:
 def fetch_first_game_back(
     player_name: str,
     *,
+    position: str | None = None,
     html: str | None = None,
     fetch: FetchFn | None = None,
     url: str | None = None,
 ) -> Optional[bool]:
-    """Fetch injury context and evaluate first-game-back.
-
-    Returns None on fetch failure (caller should set data_gap for injury).
-    """
+    """Evaluate first-game-back. None on fetch/parse failure (data_gap: injury)."""
+    if position and position.upper() in {"DEF", "DST", "D/ST"}:
+        return False
     try:
         if html is None:
             target = url or espn_injuries_url()
-            html = (fetch or _default_fetch)(target)
+            html = fetch(target) if fetch else _cached_fetch(target)
     except Exception:
         return None
-    return parse_first_game_back_html(html, player_name=player_name)
+    if not parse_injury_rows(html):
+        return None  # page layout changed / blocked: don't guess
+    return parse_first_game_back_html(html, player_name=player_name, position=position)
 
 
-def _default_fetch(url: str) -> str:
+@lru_cache(maxsize=4)
+def _cached_fetch(url: str) -> str:
+    """One fetch per run: the ESPN page lists every team."""
     import httpx
 
-    with httpx.Client(timeout=20.0, follow_redirects=True) as client:
-        resp = client.get(url, headers={"User-Agent": "yahoofantasy-context-check/0.1"})
-        resp.raise_for_status()
-        return resp.text
+    last_exc: Exception | None = None
+    for attempt in range(3):
+        if attempt:
+            time.sleep(2 * attempt)
+        try:
+            with httpx.Client(timeout=20.0, follow_redirects=True) as client:
+                resp = client.get(url, headers={"User-Agent": "Mozilla/5.0"})
+                resp.raise_for_status()
+                return resp.text
+        except Exception as exc:
+            last_exc = exc
+    raise last_exc or RuntimeError("fetch failed")

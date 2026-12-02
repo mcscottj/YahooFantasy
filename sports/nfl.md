@@ -68,10 +68,12 @@ Run after the Yahoo shortlist (roster + top FA targets). See `playbook.md` for t
 ### Data notes
 
 - Form PPG is preferably **agent-supplied Yahoo fantasy PPG** (`season_ppg`, `last3_ppg`, optional `games_in_last3`) in `players.json`. ESPN is not used for form.
-- When last-3 is missing, set `yahoo_player_id` (from `https://sports.yahoo.com/nfl/players/{id}/`). The script fetches that game log and scores weeks with **hardcoded league 55119** rules (half-PPR, etc.) from https://football.fantasysports.yahoo.com/f1/55119/settings — refresh `scoring_rules.py` manually if settings change.
-- Season-only (`season_ppg` without last-3): `season_underperform` may apply; `cold_last_3` will not. No usable season PPG after backfill → `data_gaps: stats`, no form tags.
+- Missing PPG is backfilled from Yahoo Fantasy league stat views: `players?status={team_id}|A|ALL&pos=…&stat1=S_S_{season}` (season) and `stat1=S_L4W` (recent form). These already use league 55119 scoring. **Recent form = last 4 weeks** (Yahoo has no last-3 view); `games_in_last3` is GP in that window. Set top-level `team_id` and per-player `yahoo_player_id` for exact matches.
+- Yahoo Sports player pages are **not** used: they only expose a 3-game preview with one stat group (QB without rushing, RB without receiving), which produced impossible PPG.
+- Season-only (`season_ppg` without recent form): `season_underperform` may apply; `cold_last_3` will not. No usable season PPG after backfill → `data_gaps: stats`, no form tags.
 - Computed Sports FPTS may diverge slightly from Yahoo’s official fantasy log when the Sports table omits rare plays (fum/2PC/etc.).
-- `first_game_back` still comes from public injury pages (unrelated to PPG).
+- `first_game_back` comes from ESPN's league injury page (fetched once per run). Only the player's own row (exact full name, position used to break ties) is read; players not listed are healthy. Page layout change or block → `data_gaps: injury`, never a guess.
+- Weather: one Open-Meteo request per stadium per run, retried on throttling. `kickoff_iso` may include an offset or `Z`. Kickoffs beyond the 7-day forecast → `data_gaps: weather`.
 - Per-player `data_gaps` when a fetch fails; do not invent missing tags.
 - Script: `python scripts/context_check.py --players players.json --out context_report.md`. Offline dry-run: add `--offline` (uses `scripts/fixtures/`).
 - Automation must have **repo checkout + Python**. If missing, skip the script, note the gap, and do not invent haircuts.

@@ -6,15 +6,20 @@ import math
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Optional
 
+import inspect
+
 from .injury import fetch_first_game_back
 from .scoring import FormInputs, apply_haircuts, suggest_tags
 from .stats import PlayerStats
 from .weather import WeatherSnapshot, weather_for_game
-from .yahoo_sports import fetch_player_stats_from_sports
+from .yahoo_fantasy import FantasyStatsSource, PlayerKey, default_season
 
-InjuryFetcher = Callable[[str], Optional[bool]]
+# Injury fetchers may take (name) or (name, position).
+InjuryFetcher = Callable[..., Optional[bool]]
 WeatherFetcher = Callable[[str, str], Optional[WeatherSnapshot]]
-SportsStatsFetcher = Callable[[str, str], Optional[PlayerStats]]
+FantasyStatsFetcher = Callable[[PlayerKey], Optional[PlayerStats]]
+
+DEFAULT_LEAGUE_ID = "55119"  # scoring_rules.py is hardcoded to this league
 
 
 @dataclass
@@ -149,7 +154,7 @@ def evaluate_player(
     *,
     fetch_injury: InjuryFetcher | None = None,
     fetch_weather: WeatherFetcher | None = None,
-    fetch_sports_stats: SportsStatsFetcher | None = None,
+    fetch_fantasy_stats: FantasyStatsFetcher | None = None,
 ) -> PlayerReport:
     """Gather facts for one player and compute tags + suggested haircut."""
     data_gaps: list[str] = []
@@ -160,13 +165,17 @@ def evaluate_player(
     last3_ppg = float(player.last3_ppg) if player.last3_ppg is not None else None
     games_in_last3 = player.games_in_last3
 
-    # Backfill missing PPG from Yahoo Sports game log when id is present.
-    if (season_ppg is None or last3_ppg is None) and player.yahoo_player_id:
-        sports_fetcher = fetch_sports_stats or (
-            lambda pid, pos: fetch_player_stats_from_sports(pid, position=pos)
+    # Backfill missing PPG from Yahoo Fantasy league stat views (league scoring).
+    # Recent form there is the last 4 weeks (Yahoo has no last-3 view).
+    if (season_ppg is None or last3_ppg is None) and fetch_fantasy_stats:
+        key = PlayerKey(
+            name=player.name,
+            position=player.position,
+            role=player.role,
+            yahoo_player_id=player.yahoo_player_id,
         )
         try:
-            fetched = sports_fetcher(player.yahoo_player_id, player.position)
+            fetched = fetch_fantasy_stats(key)
         except Exception:
             fetched = None
         if fetched is not None:
@@ -198,10 +207,13 @@ def evaluate_player(
         data_gaps.append("stats")
 
     injury_fetcher = fetch_injury or (
-        lambda name: fetch_first_game_back(name)
+        lambda name, position=None: fetch_first_game_back(name, position=position)
     )
     try:
-        first_game_back = injury_fetcher(player.name)
+        if _accepts_two_args(injury_fetcher):
+            first_game_back = injury_fetcher(player.name, player.position)
+        else:
+            first_game_back = injury_fetcher(player.name)
     except Exception:
         first_game_back = None
     if first_game_back is None:
@@ -278,20 +290,50 @@ def evaluate_player(
     )
 
 
+def _accepts_two_args(fn: Callable[..., Any]) -> bool:
+    try:
+        params = list(inspect.signature(fn).parameters.values())
+    except (TypeError, ValueError):
+        return False
+    if any(p.kind is p.VAR_POSITIONAL for p in params):
+        return True
+    positional = [
+        p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+    ]
+    return len(positional) >= 2
+
+
+def default_fantasy_fetcher(payload: dict[str, Any]) -> FantasyStatsFetcher:
+    """Live Yahoo Fantasy backfill, configured from players.json.
+
+    Optional top-level keys: league_id (default 55119), team_id (your team
+    number, e.g. 4 — lets roster players resolve from one page), season.
+    """
+    season = payload.get("season")
+    source = FantasyStatsSource(
+        league_id=str(payload.get("league_id") or DEFAULT_LEAGUE_ID),
+        team_id=(str(payload["team_id"]) if payload.get("team_id") else None),
+        season=int(season) if isinstance(season, int) else default_season(),
+    )
+    return source.stats_for
+
+
 def run_context_check(
     payload: dict[str, Any],
     *,
     fetch_injury: InjuryFetcher | None = None,
     fetch_weather: WeatherFetcher | None = None,
-    fetch_sports_stats: SportsStatsFetcher | None = None,
+    fetch_fantasy_stats: FantasyStatsFetcher | None = None,
 ) -> ContextReport:
+    """Run the check. Pass fetch_fantasy_stats to enable PPG backfill
+    (the CLI wires the live Yahoo Fantasy source unless --offline)."""
     week, _default_kickoff, players = parse_players_payload(payload)
     reports = [
         evaluate_player(
             p,
             fetch_injury=fetch_injury,
             fetch_weather=fetch_weather,
-            fetch_sports_stats=fetch_sports_stats,
+            fetch_fantasy_stats=fetch_fantasy_stats,
         )
         for p in players
     ]
