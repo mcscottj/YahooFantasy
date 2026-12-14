@@ -1,7 +1,15 @@
 {
   "permissions": {
     "allow": [
-      "WebSearch"
+      "WebSearch",
+      "WebFetch(domain:www.rotowire.com)",
+      "WebFetch(domain:rotowire.com)",
+      "WebFetch(domain:football.fantasysports.yahoo.com)",
+      "WebFetch(domain:sports.yahoo.com)",
+      "Bash(python scripts/context_check.py *)",
+      "Bash(python3 scripts/context_check.py *)",
+      "Bash(pip install --break-system-packages -r scripts/requirements.txt*)",
+      "Bash(git clone --depth 1 https://github.com/mcscottj/yahoofantasy*)"
     ]
   }
 }
