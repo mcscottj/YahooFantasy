@@ -1,0 +1,60 @@
+{
+  "fantasy_content": {
+    "xml:lang": "en-US",
+    "users": {
+      "0": {
+        "user": [
+          {"guid": "FAKEGUID"},
+          {
+            "games": {
+              "0": {
+                "game": [
+                  {"game_key": "466", "game_id": "466", "name": "Basketball", "code": "nba", "type": "full", "season": "2026"},
+                  {
+                    "teams": {
+                      "0": {
+                        "team": [
+                          [
+                            {"team_key": "466.l.98765.t.3"},
+                            {"team_id": "3"},
+                            {"name": "Hoop Dreams"},
+                            [],
+                            {"url": "https://basketball.fantasysports.yahoo.com/nba/98765/3"},
+                            {"team_logos": [{"team_logo": {"size": "large", "url": "https://example.invalid/logo.png"}}]}
+                          ]
+                        ]
+                      },
+                      "count": 1
+                    }
+                  }
+                ]
+              },
+              "1": {
+                "game": [
+                  {"game_key": "461", "game_id": "461", "name": "Football", "code": "nfl", "type": "full", "season": "2026"},
+                  {
+                    "teams": {
+                      "0": {
+                        "team": [
+                          [
+                            {"team_key": "461.l.55119.t.4"},
+                            {"team_id": "4"},
+                            {"name": "Scotty 2 Hotty"},
+                            {"url": "https://football.fantasysports.yahoo.com/f1/55119/4"}
+                          ]
+                        ]
+                      },
+                      "count": 1
+                    }
+                  }
+                ]
+              },
+              "count": 2
+            }
+          }
+        ]
+      },
+      "count": 1
+    }
+  }
+}

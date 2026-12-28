@@ -1,0 +1,26 @@
+{
+ "events": [
+  {
+   "id": "202612300",
+   "date": "2026-12-30T00:00Z",
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "abbreviation": "NY"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "abbreviation": "BOS"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

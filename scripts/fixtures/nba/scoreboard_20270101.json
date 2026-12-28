@@ -1,0 +1,26 @@
+{
+ "events": [
+  {
+   "id": "202701010",
+   "date": "2027-01-01T00:00Z",
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "abbreviation": "LAL"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "abbreviation": "GS"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

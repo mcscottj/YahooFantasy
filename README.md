@@ -8,8 +8,12 @@ Config-driven fantasy advisor for Yahoo Fantasy Sports. A Cursor Automation read
 playbook.md                 # Shared evaluation + report format (all sports)
 sports/
   nfl.md                    # NFL league URLs, positions, Rotowire, context-check thresholds
+  nba.md                    # NBA (H2H points, private league via Yahoo API)
 scripts/
-  context_check.py          # CLI: players.json → context_report.md
+  context_check.py          # CLI: players.json → context_report.md (NFL)
+  nba_context_check.py      # CLI: NBA games-left / back-to-backs / haircuts
+  yahoo_login.py            # one-time Yahoo OAuth sign-in (private leagues)
+  yahoo_teams.py            # list your Yahoo teams via the API
   context_check/            # stats, injury, weather, scoring modules
   requirements.txt          # httpx, beautifulsoup4
   fixtures/                 # sample players.json + HTML/JSON fixtures
@@ -26,6 +30,21 @@ scripts/
 | Free agents | https://football.fantasysports.yahoo.com/f1/55119/players |
 | Rotowire | https://www.rotowire.com/football/ |
 | Schedule | Tuesdays and Thursdays 9:00 AM ET (Cursor Automation) |
+
+## NBA (setup in progress)
+
+| | |
+|--|--|
+| Scoring | Head-to-head points |
+| League / team | `TODO` (fill from `python3 scripts/yahoo_teams.py nba`) |
+| Data | Private league: Yahoo Fantasy API, **pending Yahoo approval** |
+| Context check | `scripts/nba_context_check.py`: games left this week (ESPN schedule), back-to-backs, weekly projection |
+| Schedule | Mon / Wed / Fri 9:00 AM ET (draft: `.cursor/automations/fantasy-advisor-nba.json`) |
+
+```bash
+cd scripts
+python3 nba_context_check.py --players fixtures/nba/players.json --out /tmp/nba_report.md --offline
+```
 
 ## How to run (automation)
 
@@ -61,6 +80,19 @@ Unit tests:
 cd scripts
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
+
+## Private leagues (Yahoo API)
+
+Private leagues can't be scraped anonymously; `scripts/context_check/yahoo_api.py` reads them through the official Yahoo Fantasy API with OAuth 2.0.
+
+1. Create an app at https://developer.yahoo.com/apps/ with **Fantasy Sports → Read** permission.
+2. Run the one-time sign-in yourself (prompts for the client secret, opens Yahoo, saves a refresh token to the gitignored `.yahoo_oauth.json`, then lists your teams):
+   ```bash
+   cd scripts && python3 yahoo_login.py
+   ```
+   If your app's Redirect URI isn't `oob`, pass it with `--redirect-uri` and paste the URL the browser lands on.
+3. Later: `python3 yahoo_teams.py nba` lists league / team ids.
+4. Cloud runs (Cursor Automation): set secrets `YAHOO_CLIENT_ID`, `YAHOO_CLIENT_SECRET`, `YAHOO_REFRESH_TOKEN` (env vars override the file).
 
 ## Adding another sport
 

@@ -1,0 +1,48 @@
+{
+ "events": [
+  {
+   "id": "202612310",
+   "date": "2026-12-31T00:00Z",
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "abbreviation": "SAC"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "abbreviation": "LAL"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "202612311",
+   "date": "2026-12-31T00:00Z",
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "abbreviation": "BOS"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "abbreviation": "DEN"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

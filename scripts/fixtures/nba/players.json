@@ -1,0 +1,46 @@
+{
+  "as_of": "2026-12-28",
+  "players": [
+    {
+      "name": "LeBron James",
+      "position": "SF,PF",
+      "nba_team": "LAL",
+      "role": "roster",
+      "season_fpg": 45.0,
+      "recent_fpg": 44.0,
+      "games_in_recent": 5
+    },
+    {
+      "name": "Jayson Tatum",
+      "position": "SF,PF",
+      "nba_team": "BOS",
+      "role": "roster",
+      "season_fpg": 48.0,
+      "recent_fpg": 33.0,
+      "games_in_recent": 5,
+      "first_game_back": true
+    },
+    {
+      "name": "Stephen Curry",
+      "position": "PG",
+      "nba_team": "GS",
+      "role": "roster",
+      "season_fpg": 42.0,
+      "recent_fpg": 40.0,
+      "games_in_recent": 4
+    },
+    {
+      "name": "Josh Hart",
+      "position": "SG,SF",
+      "nba_team": "NY",
+      "role": "fa_target",
+      "season_fpg": 30.0
+    },
+    {
+      "name": "Mystery Guy",
+      "position": "C",
+      "nba_team": "DEN",
+      "role": "fa_target"
+    }
+  ]
+}

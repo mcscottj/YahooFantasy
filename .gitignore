@@ -8,3 +8,6 @@ __pycache__/
 /players.json
 /context_report.md
 /context_report.json
+
+# Yahoo OAuth credentials + refresh token (scripts/yahoo_login.py)
+/.yahoo_oauth.json
